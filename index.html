@@ -878,7 +878,7 @@ const fixP=v=>v&&v.cust!==undefined&&v.customerName===undefined?{customerName:v.
 const mkRef=s=>({kind:'d',segs:s,id:s[s.length-1],path:s.join('/'),get parent(){return{kind:'c',segs:s.slice(0,-1),id:s[s.length-2]}}});
 const initializeFirestore=()=>({}),collection=(b,...p)=>({kind:'c',segs:[...(b&&b.segs||[]),...p]});
 const doc=(b,...p)=>{const s=[...(b&&b.segs||[])];if(b&&b.kind==='c'&&!p.length)s.push(rid());else s.push(...p);return mkRef(s)};
-const documentId=()=>ID,where=(f,op,v)=>({t:'w',f,op,v}),orderBy=(f,d)=>({t:'o',f,d:d==='desc'?'desc':'asc'}),limit=n=>({t:'l',n}),startAfter=v=>({t:'s',v}),query=(c,...cons)=>({kind:'q',c,cons}),arrayUnion=(...a)=>({[AU]:a});
+const documentId=()=>ID,where=(f,op,v)=>({t:'w',f,op,v}),orderBy=(f,d)=>({t:'o',f,d:d==='desc'?'desc':'asc'}),limit=n=>({t:'l',n}),startAfter=v=>({t:'s',v}),query=(c,...cons)=>c&&c.kind==='q'?{kind:'q',c:c.c,cons:[...(c.cons||[]),...cons]}:{kind:'q',c,cons},arrayUnion=(...a)=>({[AU]:a});
 const CC=new Map(),tgt=q=>q.kind==='q'?[q.c,q.cons]:[q,[]],val=(d,f)=>f===ID?d.id:gf(d.data,f);
 /* ---- offline cache: every collection/doc read is kept in IndexedDB so pages open without internet ---- */
 const PC=(()=>{let db=null;const mem=new Map(),open=()=>db||(db=new Promise(res=>{try{if(!window.indexedDB)return res(null);const r=indexedDB.open('iv_fc',1);r.onupgradeneeded=()=>r.result.createObjectStore('k');r.onsuccess=()=>res(r.result);r.onerror=()=>res(null);setTimeout(()=>res(null),3000)}catch{res(null)}}));
@@ -892,7 +892,7 @@ if(old&&!navigator.onLine)return old.d;
 const net=rGet(rRef(rdb,p)).then(s=>{const d=[];s.forEach(x=>{const v=x.val();if(v&&typeof v==='object')d.push({id:x.key,data:fixV(p,v)})});CC.set(p,{t:Date.now(),d});if(keep)PC.set('c:'+p,{t:Date.now(),d});return d});
 if(!keep)return net;
 net.catch(()=>{});
-try{return await Promise.race([net,TO(old?2500:8000)])}catch(e){if(old)return old.d;throw e}}
+try{return await Promise.race([net,TO(old?2500:6000)])}catch(e){if(old)return old.d;throw e}}
 function ok(d,c){const x=val(d,c.f),v=c.v;if(c.op==='not-in')return x!==undefined&&!arr(v).includes(x);if(x===undefined)return false;switch(c.op){case'==':return x===v;case'!=':return x!==v;case'<':return x<v;case'<=':return x<=v;case'>':return x>v;case'>=':return x>=v;case'in':return arr(v).includes(x);case'array-contains':return arr(x).includes(v);case'array-contains-any':return arr(x).some(y=>arr(v).includes(y))}return false}
 function runQ(docs,cons){let r=docs.filter(d=>cons.every(c=>c.t!=='w'||ok(d,c))),ob=cons.filter(c=>c.t==='o');if(!ob.length){const w=cons.find(c=>c.t==='w'&&/[<>]/.test(c.op));if(w)ob=[{f:w.f,d:'asc'}]}
 if(ob.length)r=r.filter(d=>ob.every(o=>val(d,o.f)!==undefined));r.sort((a,b)=>{for(const o of ob){const c=cmp(val(a,o.f),val(b,o.f));if(c)return o.d==='desc'?-c:c}return cmp(a.id,b.id)});
@@ -922,9 +922,9 @@ return{initializeFirestore,collection,doc,getDoc,getDocs,setDoc,addDoc,updateDoc
 const{initializeFirestore,collection,doc,getDoc,getDocs,setDoc,addDoc,updateDoc,query,where,orderBy,limit,startAfter,writeBatch,getCountFromServer,documentId,onSnapshot,FSX}=__FS;
 window.__ivStep('Starting');
 /* read one Realtime Database node with a timeout and a saved copy, so opening a vehicle never hangs and works for vehicles opened before */
-const rGetC=async path=>{const k='r:'+path,old=await FSX.PC.get(k),mk=v=>({exists:()=>v!=null,val:()=>v});if(old&&!navigator.onLine)return mk(old.v);
+const rGetC=async(path,fast)=>{const k='r:'+path,old=await FSX.PC.get(k),mk=v=>({exists:()=>v!=null,val:()=>v});if(old&&!navigator.onLine)return mk(old.v);
 const net=rGet(rRef(rdb,path)).then(q=>{const v=q.exists()?q.val():null;FSX.PC.set(k,{t:Date.now(),v});return mk(v)});net.catch(()=>{});
-try{return await Promise.race([net,new Promise((_,r)=>setTimeout(()=>r(Object.assign(new Error('timeout'),{code:'unavailable'})),old?2500:9000))])}catch(e){if(old)return mk(old.v);throw e}};
+try{return await Promise.race([net,new Promise((_,r)=>setTimeout(()=>r(Object.assign(new Error('timeout'),{code:'unavailable'})),(old||fast)?2500:6000))])}catch(e){if(old)return mk(old.v);throw e}};
 try{if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol))navigator.serviceWorker.register('sw.js').catch(e=>console.warn('[IV] offline start not available',e));window.caches&&caches.delete('iv-shell-v1').catch(()=>{})}catch{}
 const IDB_OK=await new Promise(res=>{try{if(!/^https?:$/.test(location.protocol)||!window.indexedDB)return res(false);const t=setTimeout(()=>res(false),1500),r=indexedDB.open('iv_probe');r.onsuccess=()=>{clearTimeout(t);try{r.result.close()}catch{}res(true)};r.onerror=()=>{clearTimeout(t);res(false)}}catch{res(false)}});
 try{localStorage.removeItem('iv_nopersist')}catch{}
@@ -1313,7 +1313,7 @@ const lxIdb=()=>new Promise((res,rej)=>{const r=indexedDB.open(LXDB,1);r.onupgra
 async function lxSave(){if(!IDB_OK)return;try{const db=await lxIdb();await new Promise((res,rej)=>{const tx=db.transaction('k','readwrite');tx.objectStore('k').put({rows:LX.rows,at:LX.at},'v');tx.oncomplete=res;tx.onerror=()=>rej(tx.error)});db.close()}catch(e){console.warn('lxSave',e)}}
 async function lxLoad(){if(LX.ready||LX.busy||!IDB_OK)return;try{const db=await lxIdb();const d=await new Promise((res,rej)=>{const r=db.transaction('k').objectStore('k').get('v');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});db.close();if(d&&d.rows&&d.rows.length&&!LX.ready){LX.rows=d.rows;LX.at=d.at||0;LX.ready=true}}catch(e){console.warn('lxLoad',e)}}
 /* wipe every local copy of the vehicle data on this phone: memory, IndexedDB list, counts, recents, favourites */
-async function lxWipe(){LX.rows=[];LX.ready=false;LX.at=0;LX.pend=0;LX.msg='';LXT=0;
+async function lxWipe(){FD.clear();LX.rows=[];LX.ready=false;LX.at=0;LX.pend=0;LX.msg='';LXT=0;
 try{if(IDB_OK){const db=await lxIdb();await new Promise(res=>{const tx=db.transaction('k','readwrite');tx.objectStore('k').delete('v');tx.oncomplete=res;tx.onerror=res;tx.onabort=res});db.close()}}catch(e){console.warn('lxWipe',e)}
 try{['iv_off_n','iv_off_n_at','iv_off_meta'].forEach(k=>localStorage.removeItem(k));if(S.u){localStorage.removeItem('iv_recent_'+S.u.uid);localStorage.removeItem('iv_fav_'+S.u.uid)}}catch{}
 try{ALL.rows=[];ALL.last=null;ALL.done=false;ALL.ph=0;ALL.total=null;ALL.res=null}catch{}
@@ -1321,24 +1321,37 @@ try{DBL=[]}catch{}
 S.res=[];S.searched=false;S.term='';try{paintLx();paintHm()}catch{}}
 /* remove only some vehicles from the local copy (after deleting one import or one vehicle) */
 async function lxDrop(ids){try{const g=new Set(ids);LX.rows=LX.rows.filter(v=>!g.has(v.id));if(LX.ready)await lxSave();ALL.rows=[];ALL.last=null;ALL.done=false;ALL.ph=0;ALL.total=null;ALL.res=null;S.res=[];S.searched=false;try{localStorage.removeItem('iv_off_n_at')}catch{};paintLx();paintHm()}catch(e){console.warn('lxDrop',e)}}
+/* ---------- FULL OFFLINE DATA: every vehicle's complete record (and loan details for allowed users) saved on this device ---------- */
+const FD=(()=>{let db=null;const open=()=>db||(db=new Promise((res,rej)=>{try{if(!window.indexedDB)return rej(new Error('no idb'));const r=indexedDB.open('iv_full',1);r.onupgradeneeded=()=>r.result.createObjectStore('r',{keyPath:'id'});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);setTimeout(()=>rej(new Error('idb timeout')),4000)}catch(e){rej(e)}}));
+return{async get(id){try{const d=await open();return await new Promise(res=>{const q=d.transaction('r').objectStore('r').get(id);q.onsuccess=()=>res(q.result||null);q.onerror=()=>res(null)})}catch{return null}},
+async putMany(list){const d=await open();return new Promise((res,rej)=>{const tx=d.transaction('r','readwrite'),st=tx.objectStore('r');list.forEach(x=>st.put(x));tx.oncomplete=res;tx.onerror=()=>rej(tx.error)})},
+async clear(){try{const d=await open();await new Promise(res=>{const tx=d.transaction('r','readwrite');tx.objectStore('r').clear();tx.oncomplete=res;tx.onerror=res})}catch{}try{localStorage.removeItem('iv_full_ok')}catch{}}}})();
+const fullOk=()=>{try{return localStorage.getItem('iv_full_ok')==='1'}catch{return false}};
+async function fdSave(fb,wipe){if(!fb.length&&!wipe)return;if(wipe)await FD.clear();const prv=new Map();
+if(cc()){dlSet({label:'Downloading loan details',n:0,total:0});try{if(wipe){const sn=await rGet(rRef(rdb,'iv/vpv'));sn.forEach(c=>{prv.set(c.key,c.val())})}else{for(let i=0;i<fb.length;i+=20){await dlWait();dlSet({n:i,total:fb.length});await Promise.all(fb.slice(i,i+20).map(async r=>{try{const q=await rGet(rRef(rdb,'iv/vpv/'+r.id));if(q.exists())prv.set(r.id,q.val())}catch{}}))}}}catch(e){console.warn('vpv download',e)}}
+dlSet({label:'Saving full details',n:0,total:fb.length});
+for(let i=0;i<fb.length;i+=1000){await dlWait();await FD.putMany(fb.slice(i,i+1000).map(r=>({id:r.id,pub:r.pub,prv:prv.get(r.id)||null})));dlSet({n:Math.min(i+1000,fb.length)})}
+if(wipe)try{localStorage.setItem('iv_full_ok','1')}catch{}}
 async function lxSync(full,silent){if(LX.busy)return;if(!navigator.onLine){if(!silent)toast('Internet is needed to load data',true);return}
 if(!full&&LX.ready&&await lxStale()){if(S.u&&S.u.role!=='admin'){purgePrep(Date.now());return}full=true}
 const inc=!full&&LX.ready&&LX.at,t0=Date.now(),m=inc?new Map(LX.rows.map(v=>[v.id,v])):new Map();let n=0;LX.busy=true;LX.msg='Loading data...';paintLx();dlStart('Downloading records',!silent||!inc,inc?0:LXT);if(!inc)cn(col('vehicles')).then(c=>{if(c>0&&!ivAllVehiclesHidden()){LXT=c;try{localStorage.setItem('iv_off_n',c);localStorage.setItem('iv_off_n_at',Date.now())}catch{}if(DL.on)dlSet({total:c})}}).catch(()=>{});
-try{let last=null,packed=null;if(!inc){try{packed=await pkLoad()}catch(e){console.warn('packs not used',e);packed=null}if(packed){packed.m.forEach((v,k)=>m.set(k,v));n=0;dlSet({n:m.size});LX.msg='Loading data... '+m.size.toLocaleString()+' vehicles';paintLx()}}
-if(inc){try{const q=await rGet(rQuery(rRef(rdb,'iv/veh'),orderByChild('updatedAt'),startAt(LX.at-300000)));q.forEach(c=>{const x=c.val();if(x){m.set(c.key,rtV(c.key,x));n++}})}catch(e){console.warn('rtdb incremental',e)}}
+try{let last=null,packed=null,fb=[];if(!inc){try{packed=await pkLoad()}catch(e){console.warn('packs not used',e);packed=null}if(packed&&packed.full)fb=packed.full;if(packed){packed.m.forEach((v,k)=>m.set(k,v));n=0;dlSet({n:m.size});LX.msg='Loading data... '+m.size.toLocaleString()+' vehicles';paintLx()}}
+if(inc){try{const q=await rGet(rQuery(rRef(rdb,'iv/veh'),orderByChild('updatedAt'),startAt(LX.at-300000)));q.forEach(c=>{const x=c.val();if(x){m.set(c.key,rtV(c.key,x));fb.push({id:c.key,pub:x});n++}})}catch(e){console.warn('rtdb incremental',e)}}
 for(;;){await dlWait();const base=(inc||packed)?[col('vehicles'),where('updatedAt','>',(inc?LX.at:packed.mx)-300000),orderBy('updatedAt')]:[col('vehicles'),orderBy('regNorm')];const s=await getDocs(query(...base,...(last?[startAfter(last)]:[]),limit(1000)));
-s.docs.forEach(d=>{const x=d.data();m.set(d.id,{id:d.id,regNo:x.regNo||'',regNorm:x.regNorm||norm(x.regNo||d.id),chassisNorm:x.chassisNorm||'',engineNorm:x.engineNorm||'',make:x.make||'',model:x.model||'',updatedAt:x.updatedAt||0,active:x.active!==false})});
+s.docs.forEach(d=>{const x=d.data();fb.push({id:d.id,pub:x});m.set(d.id,{id:d.id,regNo:x.regNo||'',regNorm:x.regNorm||norm(x.regNo||d.id),chassisNorm:x.chassisNorm||'',engineNorm:x.engineNorm||'',make:x.make||'',model:x.model||'',updatedAt:x.updatedAt||0,active:x.active!==false})});
 n+=s.size;dlSet({n});LX.msg='Loading data... '+n.toLocaleString()+' vehicles';paintLx();if(s.size<1000)break;last=s.docs[s.size-1]}
-LX.rows=[...m.values()].filter(v=>!ivVehicleHidden(v)).sort((a,b)=>a.regNorm<b.regNorm?-1:a.regNorm>b.regNorm?1:0);LX.at=t0;LX.ready=true;LX.pend=0;await lxSave();if(!inc)await purgeAck();repData();if(!silent)toast(inc?'Data updated ('+n+' changed)':'Data loaded: '+LX.rows.length.toLocaleString()+' vehicles. Search is now instant.')}
+try{await fdSave(fb,!inc)}catch(e){console.warn('fdSave',e)}
+if(!inc)try{dlSet({label:'Saving team and activity data',n:0,total:0});await warmAdmin(true)}catch{}
+LX.rows=[...m.values()].filter(v=>!ivVehicleHidden(v)).sort((a,b)=>a.regNorm<b.regNorm?-1:a.regNorm>b.regNorm?1:0);LX.at=t0;LX.ready=true;LX.pend=0;await lxSave();if(!inc)await purgeAck();repData();if(!silent)toast(inc?'Data updated ('+n+' changed)':'All data saved offline: '+LX.rows.length.toLocaleString()+' vehicles with full details.')}
 catch(e){console.error(e);if(!silent)E(e)}finally{LX.busy=false;dlEnd();paintLx();paintHm()}}
 const SV_CLD='<svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z"/><path d="M12 10.2v6M9.2 13.8l2.8 2.8 2.8-2.8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 SV_CLC='<svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z"/><path d="m8.2 13.6 2.7 2.7 4.9-4.9" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 function paintLx(){const c=document.getElementById('scl'),b=document.getElementById('lx');
 if(c){if(LX.busy){c.className='sv-ib cl busy';c.innerHTML='<span>'+dlK(DL.n||0)+'</span>';c.onclick=()=>toast('Loading data… '+((LX.msg.match(/([\d,]+) vehicles/)||[])[1]||''))}
-else if(!LX.ready){c.className='sv-ib cl bad';c.title='Download data';c.innerHTML=SV_CLD;c.onclick=()=>lxSync(true)}
+else if(!LX.ready||!fullOk()){c.className='sv-ib cl bad';c.title='Download all data for offline use';c.innerHTML=SV_CLD;c.onclick=()=>lxSync(true)}
 else if(LX.pend>0){c.className='sv-ib cl bad';c.title='New data available. Tap to update';c.innerHTML=SV_CLD;c.onclick=()=>lxSync(false)}
 else{c.className='sv-ib cl ok';c.title='Data is up to date';c.innerHTML=SV_CLC;c.onclick=()=>{const p=document.getElementById('lx');if(p)p.hidden=!p.hidden;lxCheck()}}}
-if(!b)return;if(LX.busy||!LX.ready){b.hidden=true;b.innerHTML='';return}
+if(!b)return;if(LX.busy||!LX.ready||!fullOk()){b.hidden=true;b.innerHTML='';return}
 b.innerHTML=(LX.pend>0?`<p style="color:var(--bad);font-weight:700;margin:0 0 8px">${LX.pend.toLocaleString()} new or changed records. Tap Update.</p>`:`<p style="color:var(--ok);font-weight:700;margin:0 0 8px">Data is up to date</p>`)+`<div class="lxi"><span>Total records<b id="lxt">${(LXT||LX.rows.length).toLocaleString()}</b></span><span>On device<b>${LX.rows.length.toLocaleString()}</b></span><span>Updated<b>${ago(LX.at)}</b></span></div><div class="row"><button class="btn sm2" id="lxu">Update</button><button class="btn ghost sm2" id="lxf">Reload all</button><button class="btn ghost sm2" id="lxr">Refresh</button></div>`;
 $('#lxu').onclick=()=>lxSync(false);$('#lxf').onclick=async()=>{if(await ask('Download all vehicle data again? This uses more data and takes longer.'))lxSync(true)};$('#lxr').onclick=()=>{S.res=[];S.searched=false;vSearch();toast('Refreshed')}}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')lxCheck()});
@@ -1356,7 +1369,7 @@ addEventListener('online',()=>{LOC.lastW=0;LOC.flag=null;if(S.localMode){if(S.u&
 addEventListener('offline',()=>toast('You are offline. Saved data will be used.'));
 
 /* ---------- automatic in-app update: new version on the server is applied by itself ---------- */
-const APP_VER='2026-2.14';
+const APP_VER='2026-2.17';
 async function chkUpdate(fast){try{if(!navigator.onLine||!/^https?:$/.test(location.protocol)||document.getElementById('updb'))return;const r=await fetch(location.href.split('#')[0],{cache:'no-store'});if(!r.ok)return;const m=(await r.text()).match(/APP_VER\s*=\s*'([^']+)'/);if(m&&m[1]!==APP_VER)applyUpd(fast)}catch{}}
 function runUpd(){if(SYNC){setTimeout(runUpd,15000);return}try{sessionStorage.setItem('iv_upd_at',Date.now())}catch{}location.replace(location.pathname+'?u='+Date.now())}
 function applyUpd(fast){let last=0;try{last=+sessionStorage.getItem('iv_upd_at')||0}catch{}const loop=Date.now()-last<120000;
@@ -1406,7 +1419,12 @@ function subTabs(t){const w=document.getElementById('stbw');if(!w)return;const g
 function moreSheet(){const it=navItems().filter(n=>NAVX.includes(n[0])),o=document.createElement('div');o.className='ov';o.innerHTML=`<div class="box"><h3 style="margin-top:0">More</h3><div class="mg">${it.map(n=>`<button type="button" data-m="${n[0]}" class="${S.tab===n[0]?'on':''}">${ic(n[2])}<span>${n[1]}</span></button>`).join('')}</div></div>`;document.body.appendChild(o);o.onclick=e=>{const b=e.target.closest('[data-m]');if(b||e.target===o){o.remove();if(b)go(b.dataset.m)}}}
 function paintNav(){const nv=document.querySelector('.nv');if(nv)nv.innerHTML=navHtml();const sw=document.getElementById('psw');if(sw)sw.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.p===S.panel))}
 const V={agency:vAgency,home:vHome,dash:vDash,search:vSearch,all:vAll,loans:vLoans,lall:vLoanAll,live:vLive,cmd:vCmd,staff:vStaff,imp:vImp,limp:vLimp,db:vDb,act:vAct};
-function go(t){if(LIVE){LIVE();LIVE=null}S.tab=t;document.body.classList.toggle('sv',t==='search');document.body.classList.toggle('wd',['dash','imp','limp','db','live','staff','act','agency'].includes(t));{const mm=document.getElementById('main');if(mm)mm.classList.toggle('svm',t==='search')}{const sw=document.getElementById('psw');if(sw&&sw.parentElement)sw.parentElement.style.display=(S.u.role==='admin'?!['dash','loans'].includes(t):['home','search'].includes(t))?'none':''}if(PANEL_OF[t]&&PANEL_OF[t]!==S.panel){S.panel=PANEL_OF[t];paintNav()}navOn(t);subTabs(t);{const tk=setTimeout(()=>{const m=document.getElementById('main');if(S.tab===t&&m&&m.querySelector('.sk'))viewFail(t)},12000);V[t]().then(()=>animNums()).catch(e=>{console.warn('[IV] page failed',t,e);const m=document.getElementById('main');if(S.tab===t&&m&&m.querySelector('.sk'))viewFail(t,e);else E(e)}).finally(()=>clearTimeout(tk))}}
+/* ---------- keep the admin pages (Team, Live, Activity, Agency, Loan imports) saved on this device so they never open blank ---------- */
+async function warmAdmin(force){try{if(!navigator.onLine||!S.u||S.u.role!=='admin'||WARMING)return;const k='iv_warm_at',last=+localStorage.getItem(k)||0;if(!force&&Date.now()-last<20*60*1000)return;WARMING=true;
+for(const q of [col('users'),col('requests'),col('sessions'),col('loanImports'),query(col('logs'),orderBy('at','desc'),limit(300))]){try{await offTo(getDocs(q),15000)}catch{}}
+try{localStorage.setItem(k,String(Date.now()))}catch{}}catch(e){console.warn('warmAdmin',e)}finally{WARMING=false}}
+let WARMING=false;
+function go(t){setTimeout(()=>warmAdmin(false),2500);if(LIVE){LIVE();LIVE=null}S.tab=t;document.body.classList.toggle('sv',t==='search');document.body.classList.toggle('wd',['dash','imp','limp','db','live','staff','act','agency'].includes(t));{const mm=document.getElementById('main');if(mm)mm.classList.toggle('svm',t==='search')}{const sw=document.getElementById('psw');if(sw&&sw.parentElement)sw.parentElement.style.display=(S.u.role==='admin'?!['dash','loans'].includes(t):['home','search'].includes(t))?'none':''}if(PANEL_OF[t]&&PANEL_OF[t]!==S.panel){S.panel=PANEL_OF[t];paintNav()}navOn(t);subTabs(t);{const tk=setTimeout(()=>{const m=document.getElementById('main');if(S.tab===t&&m&&m.querySelector('.sk'))viewFail(t)},8000);V[t]().then(()=>animNums()).catch(e=>{console.warn('[IV] page failed',t,e);const m=document.getElementById('main');if(S.tab===t&&m&&m.querySelector('.sk'))viewFail(t,e);else E(e)}).finally(()=>clearTimeout(tk))}}
 function viewFail(t,e){if(S.tab!==t)return;const m=document.getElementById('main');if(!m)return;const q=/resource-exhausted|quota/i.test(String(e&&(e.code||e.message)||'')),off=!navigator.onLine,pg=(typeof PG!=='undefined'&&PG[t])||[];m.innerHTML='<div class="ph"><h2>'+esc(pg[1]||'')+'</h2></div><div class="panel" style="text-align:center;padding:28px 16px"><h3 style="margin:0 0 6px">'+(off?'You are offline':'This page could not load')+'</h3><p class="mut sm" style="margin:0 0 14px">'+(q?'The Firebase daily limit is reached. It resets automatically; the rest of the app keeps working.':off?'This page shows its saved data after it has been opened once online. It opens by itself when the internet returns.':'The connection is slow or the server did not answer.')+'</p><button class="btn" id="vretry">Try again</button></div>';const b=document.getElementById('vretry');if(b)b.onclick=()=>go(t);if(off)addEventListener('online',()=>{if(S.tab===t)go(t)},{once:true})}
 
 /* ---------- same page header on every screen (matches User Management) ---------- */
@@ -1660,7 +1678,7 @@ function sortRes(){const k=S.sort,c=(x,y)=>String(x||'').localeCompare(String(y|
 function renderRes(){const r=S.res,b=$('#res'),t=S.term?`<button class="sv-pill" id="spill" type="button" aria-label="Edit search">${S.ser?esc(S.ser)+' · ':''}${esc(S.term)}</button>`:'';
 if(!r.length){b.innerHTML=`<div class="sv-cnt"><b>0 vehicles</b>${t}</div><div class="sv-em">${ic('car')}<h3>No vehicle found</h3><p class="mut">No matching vehicle record was found for your search.<br>Please verify the number and try again.</p></div>`;return}
 b.innerHTML=`<div class="sv-cnt"><b>${r.length} vehicle${r.length>1?'s':''}</b>${t}</div><div class="sv-list">`+r.slice(0,S.shown).map(v=>`<button class="sv-row" data-v="${esc(v.id)}"><span>${isFav(v.id)?'★ ':''}${esc(fmtRegH(v.regNo||v.id))}</span><i>›</i></button>`).join('')+`</div>`+(r.length>S.shown?'<button class="btn ghost full sv-more" id="more">Show more ('+(r.length-S.shown)+' left)</button>':'')}
-async function detail(id){try{if(ivVehicleHidden({id}))return toast('This vehicle is pending deletion and is hidden.',true);let r0=null;try{const q=await rGetC('iv/veh/'+id);if(q.exists())r0=q.val()}catch{}const s=r0?{exists:()=>true,data:()=>cv(r0)}:await gdoc(doc(fs,'vehicles',id));if(!s.exists())return;let v={id,...s.data()};let PV='ok';try{let pd=null;if(r0){if(cc()){const q=await rGetC('iv/vpv/'+id);if(q.exists())pd=q.val()}else pd={}}else{const ps=await gdoc(doc(fs,'vehicles',id,'private','d'));if(ps.exists())pd=ps.data()}if(pd&&pd.cust!==undefined&&pd.customerName===undefined)pd={customerName:pd.cust,loanNo:pd.loan,pos:pd.pos,emi:pd.emi,bkt:pd.bkt,mobiles:pd.mob,addresses:pd.addr};if(pd)v={...v,...pd};else PV='missing'}catch(pe){PV=/permission/i.test(String(pe&&(pe.code||pe.message)))?'blocked':'error: '+String(pe&&(pe.code||pe.message))}if(!cc()){delete v.mobiles;delete v.mobile;delete v.addresses;delete v.address}
+async function detail(id){try{if(ivVehicleHidden({id}))return toast('This vehicle is pending deletion and is hidden.',true);let r0=null,RE=null,OFFB=false,USEFD=false;const fr=await FD.get(id);toast('Opening vehicle…');try{const q=await rGetC('iv/veh/'+id,!!fr);if(q.exists())r0=q.val()}catch(e0){RE=e0}if(!r0&&fr&&(RE||!navigator.onLine)){r0=fr.pub;USEFD=true}let s;try{s=r0?{exists:()=>true,data:()=>cv(r0)}:await (RE&&/unavail|timeout|offline/i.test(String(RE.code||RE.message))?Promise.reject(RE):gdoc(doc(fs,'vehicles',id)))}catch(ge){const lr=(LX.rows||[]).find(x=>x.id===id);if(!lr)throw ge;r0=null;OFFB=true;s={exists:()=>true,data:()=>({...lr,chassisNo:lr.chassisNorm,engineNo:lr.engineNorm})};toast('No internet. Showing saved basic details only.',true)}if(!s.exists())return;let v={id,...s.data()};let PV='ok';try{let pd=null;if(r0){if(cc()){if(USEFD)pd=fr.prv||null;else try{const q=await rGetC('iv/vpv/'+id,!!fr);if(q.exists())pd=q.val()}catch(pe2){if(fr&&fr.prv)pd=fr.prv;else throw pe2}}else pd={}}else if(!OFFB){const ps=await gdoc(doc(fs,'vehicles',id,'private','d'));if(ps.exists())pd=ps.data()}if(pd&&pd.cust!==undefined&&pd.customerName===undefined)pd={customerName:pd.cust,loanNo:pd.loan,pos:pd.pos,emi:pd.emi,bkt:pd.bkt,mobiles:pd.mob,addresses:pd.addr};if(pd)v={...v,...pd};else PV=OFFB?'no internet (basic details only)':'missing'}catch(pe){PV=/permission/i.test(String(pe&&(pe.code||pe.message)))?'blocked':'error: '+String(pe&&(pe.code||pe.message))}if(!cc()){delete v.mobiles;delete v.mobile;delete v.addresses;delete v.address}
 log({type:'open',term:v.regNo||v.id});const d=x=>x?new Date(x).toLocaleString():'';
 const cp=()=>'',kv=(l,val,x='')=>val?`<div class="kv"><span class="mut">${l}</span><span>${esc(val)} ${x}</span></div>`:'';
 const mobs=(v.mobiles||(v.mobile?[v.mobile]:[])).filter(Boolean),adds=(v.addresses||(v.address?[v.address]:[])).filter(Boolean),n=a=>a.length>1;
@@ -1946,7 +1964,7 @@ async function pkDel(tag){try{for(let g=0;g<500;g++){const s0=await FSX.getDocsF
 const XL=v=>(Array.isArray(v.extra)?v.extra:Object.values(v.extra||{})).filter(e=>e&&e.v);
 const cv=x=>x.reg!==undefined&&x.regNo===undefined?{...x,regNo:x.reg,chassisNo:x.ch,engineNo:x.en,financer:x.fin,source:x.imp,updatedAt:x.updatedAt||x.t}:x;
 const rtV=(id,y)=>{const x=cv(y);return{id,regNo:x.regNo||'',regNorm:x.regNorm||norm(x.regNo||id),chassisNorm:x.chassisNorm||norm(x.chassisNo),engineNorm:x.engineNorm||norm(x.engineNo),make:x.make||'',model:x.model||'',updatedAt:x.updatedAt||0,active:x.active!==false}};
-async function pkLoad(){const sn=await rGet(rRef(rdb,'iv/veh'));if(!sn.exists())return null;const m=new Map();let mx=0;sn.forEach(c=>{const x=c.val();if(!x)return;const v=rtV(c.key,x);m.set(v.id,v);if(v.updatedAt>mx)mx=v.updatedAt});return m.size?{m,mx}:null}
+async function pkLoad(){const sn=await rGet(rRef(rdb,'iv/veh'));if(!sn.exists())return null;const m=new Map(),full=[];let mx=0;sn.forEach(c=>{const x=c.val();if(!x)return;const v=rtV(c.key,x);m.set(v.id,v);full.push({id:c.key,pub:x});if(v.updatedAt>mx)mx=v.updatedAt});return m.size?{m,mx,full}:null}
 async function pkRebuild(say){await pkDel(null);let last=null,rows=[],n=0;for(;;){const s0=await getDocs(query(col('vehicles'),orderBy('regNorm'),...(last?[startAfter(last)]:[]),limit(1000)));s0.docs.forEach(d=>rows.push(pkRow({...d.data(),id:d.id})));n+=s0.size;say('Reading vehicles… '+n.toLocaleString());if(s0.size<1000)break;last=s0.docs[s0.size-1]}
 say('Saving packs…');const k=rows.length?await pkWrite(rows,'rb'+Date.now().toString(36)):0;return{n,k}}
 /* dashboard counts are remembered for 15 minutes: counting 1 lakh vehicles costs ~100 reads per count */
@@ -1970,26 +1988,28 @@ const IVDEL_KEY='iv_pending_deletes_v2';let IVDEL_BUSY=false,IVDEL_TIMER=0;
 function ivDelState(){try{return JSON.parse(localStorage.getItem(IVDEL_KEY)||'{"allVehicles":false,"imports":{},"vehicleIds":[],"jobs":[]}')}catch{return{allVehicles:false,imports:{},vehicleIds:[],jobs:[]}}}
 function ivSaveDelState(x){try{localStorage.setItem(IVDEL_KEY,JSON.stringify(x))}catch(e){console.warn('Could not persist deletion state',e);toast('Browser storage is full. Keep this tab open until deletion is confirmed.',true)}}
 function ivAllVehiclesHidden(){return !!ivDelState().allVehicles}
-function ivVehicleHidden(v){const x=ivDelState();if(x.allVehicles)return true;if((x.vehicleIds||[]).includes(String(v.id||'')))return true;const im=x.imports||{};return !!(v.importId&&im[v.importId])||!!(v.source&&Object.values(im).some(z=>z&&z.file===v.source))}
+function ivVehicleHidden(v){const x=ivDelState();if(x.allVehicles)return true;if((x.vehicleIds||[]).includes(String(v.id||'')))return true;const im=x.imports||{};return !!(v.importId&&im[v.importId])||Object.values(im).some(z=>z&&(z.importId?v.importId===z.importId:(!v.importId&&!!v.source&&v.source===z.file)))}
 function ivImportHidden(i){const x=ivDelState();return !!x.allVehicles||!!(x.imports||{})[i.id]}
 function ivResetVehicleViews(){try{cncClear();if(ivAllVehiclesHidden())LXT=0;LX.rows=(LX.rows||[]).filter(v=>!ivVehicleHidden(v));if(LX.ready)lxSave();ALL.rows=[];ALL.last=null;ALL.done=false;ALL.ph=0;ALL.total=ivAllVehiclesHidden()?0:null;ALL.res=null;S.res=(S.res||[]).filter(v=>!ivVehicleHidden(v));S.searched=false;S.term='';DBL=(DBL||[]).filter(v=>!ivVehicleHidden(v));paintLx();paintHm();if(S.tab==='dash')vDash();if(S.tab==='imp')vImp();if(S.tab==='db')vDb();if(S.tab==='all')vAll();if(S.tab==='search')vSearch()}catch(e){console.warn('ivResetVehicleViews',e)}}
 function ivQueueJob(job){const x=ivDelState();job.id=job.id||('d'+Date.now().toString(36)+Math.random().toString(36).slice(2,7));job.created=Date.now();job.attempts=0;job.status='pending';x.jobs=x.jobs||[];x.jobs.push(job);if(job.type==='allVehicles'){x.allVehicles=true;x.imports={};x.vehicleIds=[];LXT=0;try{['iv_off_n','iv_off_n_at','iv_off_meta'].forEach(k=>localStorage.removeItem(k));if(S.u){localStorage.removeItem('iv_recent_'+S.u.uid);localStorage.removeItem('iv_fav_'+S.u.uid)}}catch{}}else if(job.type==='importVehicles'){x.imports=x.imports||{};x.imports[job.importDocId]={file:job.file||'',importId:job.importId||'',at:job.created}}else if(job.type==='oneVehicle'){x.vehicleIds=[...new Set([...(x.vehicleIds||[]),job.vehicleId])]}ivSaveDelState(x);ivResetVehicleViews();toast('Removed from this app. Firebase deletion is safely queued and will retry automatically.');ivProcessPendingDeletes();return job.id}
 async function ivDeleteBatch(q,includePrivate){const snap=await FSX.getDocsFromServer(query(q,limit(100)));if(snap.empty)return 0;const w=writeBatch(fs);snap.docs.forEach(d=>{if(includePrivate)w.delete(doc(fs,'vehicles',d.id,'private','d'));w.delete(d.ref)});await w.commit();return snap.size}
+async function ivRtdbScan(match){const snap=await rGet(rRef(rdb,'iv/veh')),ids=[];if(snap.exists())snap.forEach(c=>{const v=c.val();if(v&&typeof v==='object'&&match(v))ids.push(c.key)});return ids}
+async function ivRtdbRemove(ids){for(let i=0;i<ids.length;i+=500){const ups={};ids.slice(i,i+500).forEach(id=>{ups['iv/veh/'+id]=null;ups['iv/vpv/'+id]=null});await rUpd(rRef(rdb),ups)}}
 async function ivDeleteJob(job){if(!navigator.onLine)throw Object.assign(new Error('Waiting for internet connection'),{code:'offline'});let guard=0,n=0;
 if(job.type==='allVehicles'){
- while(guard++<10000){const k=await ivDeleteBatch(col('vehicles'),true);n+=k;if(!k)break}
- if(guard>=10000)throw new Error('Safety stop: too many batches; retry will continue');
- // Verify the vehicle collection from the server before removing its import history.
- if(!(await FSX.getDocsFromServer(query(col('vehicles'),limit(1)))).empty)throw new Error('Vehicles still remain on Firebase');
+ const ids=await ivRtdbScan(()=>true);await ivRtdbRemove(ids);n+=ids.length;
+ try{await rSet(rRef(rdb,'iv/vpv'),null)}catch(e){console.warn('vpv cleanup',e)}
+ if((await ivRtdbScan(()=>true)).length)throw new Error('Vehicles still remain on Firebase');
  await pkDel(null);
  guard=0;while(guard++<1000){const k=await ivDeleteBatch(col('imports'),false);n+=k;if(!k)break}
  if(!(await FSX.getDocsFromServer(query(col('imports'),limit(1)))).empty)throw new Error('Import history still remains on Firebase');
  return n;
 }
 if(job.type==='importVehicles'){
- const q=job.importId?query(col('vehicles'),where('importId','==',job.importId)):query(col('vehicles'),where('source','==',job.file||''));
- while(guard++<10000){const k=await ivDeleteBatch(q,true);n+=k;if(!k)break}
- if(!(await FSX.getDocsFromServer(query(q,limit(1)))).empty)throw new Error('Some imported vehicle records still remain on Firebase');
+ /* delete ONLY the records that belong to this import file */
+ const match=job.importId?(v=>v.importId===job.importId):(v=>!v.importId&&v.source===(job.file||'')),ids=await ivRtdbScan(match);
+ await ivRtdbRemove(ids);n+=ids.length;
+ if((await ivRtdbScan(match)).length)throw new Error('Some imported vehicle records still remain on Firebase');
  if(job.importId)await pkDel(job.importId);
  await FSX.deleteDoc(doc(fs,'imports',job.importDocId));
  if((await FSX.getDocFromServer(doc(fs,'imports',job.importDocId))).exists())throw new Error('Import history still remains on Firebase');return n;
